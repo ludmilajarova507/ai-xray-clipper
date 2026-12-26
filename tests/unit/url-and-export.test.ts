@@ -61,7 +61,7 @@ describe("compare exporters", () => {
     ],
     verdict: "План Про выгоднее при большом объёме данных.",
     provider: "gemini",
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     createdAt: "2026-12-26T10:00:00.000Z",
   };
 

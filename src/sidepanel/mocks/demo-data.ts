@@ -150,7 +150,7 @@ export const DEMO_CHAT_MESSAGES: DemoChatMessage[] = [
       "Оплаченная сумма за годовой период не подлежит возврату при одностороннем расторжении.",
       "При помесячной оплате действует стандартная ставка 640 000 сум.",
     ],
-    provider: "Gemini 2.5 Flash",
+    provider: "Gemini 3.5 Flash Lite",
   },
 ];
 

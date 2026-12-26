@@ -8,6 +8,7 @@ import {
   setPendingSidePanelAction,
 } from "../shared/storage";
 import {
+  DEFAULT_GEMINI_MODEL,
   VisionRequiredError,
   type SelectionAction,
   type TranslateLang,
@@ -479,7 +480,7 @@ chrome.runtime.onMessage.addListener(
       testProviderKey(
         message.provider,
         message.apiKey,
-        message.geminiModel ?? "gemini-2.5-flash",
+        message.geminiModel ?? DEFAULT_GEMINI_MODEL,
       )
         .then((result) => sendResponse(result))
         .catch((err) =>
@@ -488,7 +489,7 @@ chrome.runtime.onMessage.addListener(
             provider: message.provider,
             model:
               message.provider === "gemini"
-                ? (message.geminiModel ?? "gemini-2.5-flash")
+                ? (message.geminiModel ?? DEFAULT_GEMINI_MODEL)
                 : "openai/gpt-oss-120b",
             latencyMs: 0,
             error: err instanceof Error ? err.message : String(err),

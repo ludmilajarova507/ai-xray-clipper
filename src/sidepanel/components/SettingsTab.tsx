@@ -52,6 +52,7 @@ export function SettingsTab({
 
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showGroqKey, setShowGroqKey] = useState(false);
+  const [showGeminiForVision, setShowGeminiForVision] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [testingGemini, setTestingGemini] = useState(false);
@@ -226,6 +227,9 @@ export function SettingsTab({
             value={settings.providerMode}
             onChange={(e) => {
               const mode = e.target.value as ProviderMode;
+              if (mode === "groq") {
+                setShowGeminiForVision(false);
+              }
               onSaveSettings({ providerMode: mode }).catch(() => undefined);
             }}
             options={[
@@ -235,114 +239,159 @@ export function SettingsTab({
             ]}
           />
 
-          <div className="border-t border-[var(--border-default)] pt-3 flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                Google Gemini
-              </span>
-              <Badge variant={settings.geminiApiKey ? "success" : "neutral"}>
-                {settings.geminiApiKey ? "Ключ задан" : "Vision + Текст"}
-              </Badge>
-            </div>
-            <Input
-              type={showGeminiKey ? "text" : "password"}
-              value={geminiKey}
-              onChange={(e) => {
-                setGeminiKey(e.target.value);
-                setGeminiTest(null);
-              }}
-              placeholder="AIza..."
-              autoComplete="off"
-              rightSlot={
-                <button
-                  type="button"
-                  onClick={() => setShowGeminiKey((v) => !v)}
-                  className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                  aria-label="Показать или скрыть ключ Gemini"
-                >
-                  {showGeminiKey ? (
-                    <EyeOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              }
-            />
-            <div className="flex items-end gap-2">
-              <div className="flex-1">
-                <Select
-                  label="Модель Gemini"
-                  value={geminiModel}
-                  onChange={(e) => {
-                    const nextModel = e.target.value as GeminiModel;
-                    setGeminiModel(nextModel);
-                    setGeminiTest(null);
-                  }}
-                  options={[
-                    { value: "gemini-2.5-flash", label: "gemini-2.5-flash" },
-                    { value: "gemini-3.1-flash-lite", label: "gemini-3.1-flash-lite" },
-                  ]}
-                />
-              </div>
-              <Button
-                variant="secondary"
-                loading={testingGemini}
-                icon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                onClick={() => handleTestKey("gemini")}
-              >
-                Проверить
-              </Button>
-            </div>
-            {renderTestStatus(geminiTest)}
-          </div>
-
-          <div className="border-t border-[var(--border-default)] pt-3 flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                Groq Cloud
-              </span>
-              <Badge variant={settings.groqApiKey ? "success" : "neutral"}>
-                {settings.groqApiKey ? "Ключ задан" : "openai/gpt-oss-120b"}
-              </Badge>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="flex-1">
-                <Input
-                  type={showGroqKey ? "text" : "password"}
-                  value={groqKey}
-                  onChange={(e) => {
-                    setGroqKey(e.target.value);
-                    setGroqTest(null);
-                  }}
-                  placeholder="gsk_..."
-                  autoComplete="off"
-                  rightSlot={
+          {settings.providerMode === "auto" ||
+          settings.providerMode === "gemini" ||
+          showGeminiForVision ? (
+            <div className="border-t border-[var(--border-default)] pt-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                  Google Gemini
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant={settings.geminiApiKey ? "success" : "neutral"}>
+                    {settings.geminiApiKey ? "Ключ задан" : "Vision + Текст"}
+                  </Badge>
+                  {settings.providerMode === "groq" ? (
                     <button
                       type="button"
-                      onClick={() => setShowGroqKey((v) => !v)}
-                      className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                      aria-label="Показать или скрыть ключ Groq"
+                      onClick={() => setShowGeminiForVision(false)}
+                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
-                      {showGroqKey ? (
-                        <EyeOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
-                      )}
+                      Скрыть
                     </button>
-                  }
-                />
+                  ) : null}
+                </div>
               </div>
-              <Button
-                variant="secondary"
-                loading={testingGroq}
-                icon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                onClick={() => handleTestKey("groq")}
-              >
-                Проверить
-              </Button>
+              <Input
+                type={showGeminiKey ? "text" : "password"}
+                value={geminiKey}
+                onChange={(e) => {
+                  setGeminiKey(e.target.value);
+                  setGeminiTest(null);
+                }}
+                placeholder="AIza..."
+                autoComplete="off"
+                rightSlot={
+                  <button
+                    type="button"
+                    onClick={() => setShowGeminiKey((v) => !v)}
+                    className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    aria-label="Показать или скрыть ключ Gemini"
+                  >
+                    {showGeminiKey ? (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                }
+              />
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <Select
+                    label="Модель Gemini"
+                    value={geminiModel}
+                    onChange={(e) => {
+                      const nextModel = e.target.value as GeminiModel;
+                      setGeminiModel(nextModel);
+                      setGeminiTest(null);
+                    }}
+                    options={[
+                      {
+                        value: "gemini-3.5-flash-lite",
+                        label: "Gemini 3.5 Flash Lite (gemini-3.5-flash-lite)",
+                      },
+                      {
+                        value: "gemini-4-hydrogen",
+                        label: "Gemini 4 Hydrogen (gemini-4-hydrogen)",
+                      },
+                      {
+                        value: "gemini-3.1-flash-lite",
+                        label: "Gemini 3.1 Flash Lite (gemini-3.1-flash-lite)",
+                      },
+                    ]}
+                  />
+                </div>
+                <Button
+                  variant="secondary"
+                  loading={testingGemini}
+                  icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                  onClick={() => handleTestKey("gemini")}
+                >
+                  Проверить
+                </Button>
+              </div>
+              {renderTestStatus(geminiTest)}
             </div>
-            {renderTestStatus(groqTest)}
-          </div>
+          ) : null}
+
+          {settings.providerMode === "auto" ||
+          settings.providerMode === "groq" ? (
+            <div className="border-t border-[var(--border-default)] pt-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                  Groq Cloud
+                </span>
+                <Badge variant={settings.groqApiKey ? "success" : "neutral"}>
+                  {settings.groqApiKey ? "Ключ задан" : "openai/gpt-oss-120b"}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex-1">
+                  <Input
+                    type={showGroqKey ? "text" : "password"}
+                    value={groqKey}
+                    onChange={(e) => {
+                      setGroqKey(e.target.value);
+                      setGroqTest(null);
+                    }}
+                    placeholder="gsk_..."
+                    autoComplete="off"
+                    rightSlot={
+                      <button
+                        type="button"
+                        onClick={() => setShowGroqKey((v) => !v)}
+                        className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        aria-label="Показать или скрыть ключ Groq"
+                      >
+                        {showGroqKey ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    }
+                  />
+                </div>
+                <Button
+                  variant="secondary"
+                  loading={testingGroq}
+                  icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                  onClick={() => handleTestKey("groq")}
+                >
+                  Проверить
+                </Button>
+              </div>
+              {renderTestStatus(groqTest)}
+            </div>
+          ) : null}
+
+          {settings.providerMode === "groq" && !showGeminiForVision ? (
+            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)]/70 px-2.5 py-2 text-[11px] text-[var(--text-muted)] flex flex-col gap-1">
+              <span>
+                Для текстовых задач используется только Groq (openai/gpt-oss-120b).
+                Если понадобится Vision-захват блоков (вкладка «Захват»), можно
+                отдельно добавить ключ Gemini.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowGeminiForVision(true)}
+                className="self-start text-[11px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+              >
+                Показать настройки Gemini для Vision
+              </button>
+            </div>
+          ) : null}
         </div>
       </Card>
 

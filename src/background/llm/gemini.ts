@@ -63,7 +63,7 @@ async function parseGeminiError(res: Response): Promise<string> {
     return "Доступ к Gemini API запрещён (проверьте ключ и регион/квоты проекта).";
   }
   if (res.status === 404) {
-    return "Модель Gemini не найдена. Попробуйте переключиться на gemini-2.5-flash.";
+    return "Модель Gemini не найдена. Попробуйте переключиться на gemini-3.5-flash-lite или gemini-4-hydrogen.";
   }
   if (res.status === 429) {
     return "Превышен лимит запросов Gemini API. Подождите минуту или используйте Groq.";

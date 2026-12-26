@@ -316,7 +316,7 @@ test.beforeAll(async () => {
           theme: "dark",
           providerMode: "gemini",
           geminiApiKey: "test-gemini-key",
-          geminiModel: "gemini-2.5-flash",
+          geminiModel: "gemini-3.5-flash-lite",
           groqApiKey: "test-groq-key",
           selectionMenuEnabled: true,
           disabledDomains: [],

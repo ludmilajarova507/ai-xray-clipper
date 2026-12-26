@@ -1,8 +1,9 @@
-import type {
-  GeminiModel,
-  ProviderMode,
-  SelectionAction,
-  TranslateLang,
+import {
+  DEFAULT_GEMINI_MODEL,
+  type GeminiModel,
+  type ProviderMode,
+  type SelectionAction,
+  type TranslateLang,
 } from "./ai";
 
 export interface ExtensionSettings {
@@ -22,7 +23,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   theme: "light",
   providerMode: "auto",
   geminiApiKey: "",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: DEFAULT_GEMINI_MODEL,
   groqApiKey: "",
   selectionMenuEnabled: true,
   disabledDomains: [],

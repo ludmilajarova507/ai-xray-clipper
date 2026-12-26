@@ -1,6 +1,12 @@
 export type ProviderMode = "auto" | "gemini" | "groq";
 export type ProviderId = "gemini" | "groq";
-export type GeminiModel = "gemini-2.5-flash" | "gemini-3.1-flash-lite";
+export const GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-4-hydrogen",
+  "gemini-3.1-flash-lite",
+] as const;
+export type GeminiModel = (typeof GEMINI_MODELS)[number];
+export const DEFAULT_GEMINI_MODEL: GeminiModel = "gemini-3.5-flash-lite";
 export const GROQ_MODEL = "openai/gpt-oss-120b" as const;
 
 export type TranslateLang = "RU" | "UZ" | "EN";

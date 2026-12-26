@@ -1,3 +1,8 @@
+import {
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_MODELS,
+  type GeminiModel,
+} from "./types/ai";
 import type { CapturedBlockData } from "./types/clipper";
 import {
   DEFAULT_SETTINGS,
@@ -70,10 +75,9 @@ function mergeSettings(raw: Partial<ExtensionSettings> | undefined): ExtensionSe
     merged.providerMode === "gemini" || merged.providerMode === "groq"
       ? merged.providerMode
       : "auto";
-  merged.geminiModel =
-    merged.geminiModel === "gemini-3.1-flash-lite"
-      ? "gemini-3.1-flash-lite"
-      : "gemini-2.5-flash";
+  merged.geminiModel = GEMINI_MODELS.includes(merged.geminiModel as GeminiModel)
+    ? (merged.geminiModel as GeminiModel)
+    : DEFAULT_GEMINI_MODEL;
   merged.defaultTranslateLang =
     merged.defaultTranslateLang === "UZ" || merged.defaultTranslateLang === "EN"
       ? merged.defaultTranslateLang

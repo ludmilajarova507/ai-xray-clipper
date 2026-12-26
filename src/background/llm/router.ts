@@ -1,4 +1,5 @@
 import {
+  DEFAULT_GEMINI_MODEL,
   GROQ_MODEL,
   VisionRequiredError,
   type GeminiModel,
@@ -221,7 +222,7 @@ export async function runVisionTask(
 export async function testProviderKey(
   provider: ProviderId,
   apiKey: string,
-  geminiModel: GeminiModel = "gemini-2.5-flash",
+  geminiModel: GeminiModel = DEFAULT_GEMINI_MODEL,
 ): Promise<ProviderKeyTestResult> {
   if (provider === "gemini") {
     return testGeminiKey(apiKey, geminiModel);
