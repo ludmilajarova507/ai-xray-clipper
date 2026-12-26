@@ -1,5 +1,27 @@
-import { useState } from "react";
-import { CheckCircle2, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Save,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import {
+  isDomainMenuEnabled,
+  setDomainMenuEnabled,
+} from "../../shared/storage";
+import type {
+  GeminiModel,
+  ProviderId,
+  ProviderKeyTestResult,
+  ProviderMode,
+  TranslateLang,
+} from "../../shared/types/ai";
+import type { ExtensionSettings } from "../../shared/types/storage";
+import { isValidHttpUrl } from "../../shared/utils/url";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { Card, CardHeader } from "./ui/Card";
@@ -7,36 +29,188 @@ import { Input } from "./ui/Input";
 import { Select } from "./ui/Select";
 import { Switch } from "./ui/Switch";
 
-export type ProviderMode = "auto" | "gemini" | "groq";
-
 interface SettingsTabProps {
+  settings: ExtensionSettings;
   currentDomain: string;
   restricted: boolean;
-  providerMode: ProviderMode;
-  onProviderModeChange: (mode: ProviderMode) => void;
-  cmsUrl: string;
-  onCmsUrlChange: (url: string) => void;
+  onSaveSettings: (patch: Partial<ExtensionSettings>) => Promise<ExtensionSettings>;
   onNotify: (text: string, tone?: "info" | "success" | "warning") => void;
 }
 
 export function SettingsTab({
+  settings,
   currentDomain,
   restricted,
-  providerMode,
-  onProviderModeChange,
-  cmsUrl,
-  onCmsUrlChange,
+  onSaveSettings,
   onNotify,
 }: SettingsTabProps) {
-  const [geminiKey, setGeminiKey] = useState("");
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
-  const [groqKey, setGroqKey] = useState("");
-  const [cmsToken, setCmsToken] = useState("");
+  const [geminiKey, setGeminiKey] = useState(settings.geminiApiKey);
+  const [geminiModel, setGeminiModel] = useState<GeminiModel>(settings.geminiModel);
+  const [groqKey, setGroqKey] = useState(settings.groqApiKey);
+  const [cmsUrl, setCmsUrl] = useState(settings.cmsUrl);
+  const [cmsToken, setCmsToken] = useState(settings.cmsToken);
+
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showGroqKey, setShowGroqKey] = useState(false);
-  const [menuGlobal, setMenuGlobal] = useState(true);
-  const [menuDomain, setMenuDomain] = useState(true);
-  const [translateLang, setTranslateLang] = useState("RU");
+  const [saving, setSaving] = useState(false);
+
+  const [testingGemini, setTestingGemini] = useState(false);
+  const [testingGroq, setTestingGroq] = useState(false);
+  const [geminiTest, setGeminiTest] = useState<ProviderKeyTestResult | null>(null);
+  const [groqTest, setGroqTest] = useState<ProviderKeyTestResult | null>(null);
+
+  useEffect(() => {
+    setGeminiKey(settings.geminiApiKey);
+    setGeminiModel(settings.geminiModel);
+    setGroqKey(settings.groqApiKey);
+    setCmsUrl(settings.cmsUrl);
+    setCmsToken(settings.cmsToken);
+  }, [
+    settings.geminiApiKey,
+    settings.geminiModel,
+    settings.groqApiKey,
+    settings.cmsUrl,
+    settings.cmsToken,
+  ]);
+
+  const cmsUrlInvalid = cmsUrl.trim().length > 0 && !isValidHttpUrl(cmsUrl);
+  const domainEnabled = isDomainMenuEnabled(settings, currentDomain);
+
+  const handleSave = async () => {
+    if (cmsUrlInvalid) {
+      onNotify("Укажите корректный URL CMS (начинается с http:// или https://).", "warning");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await onSaveSettings({
+        geminiApiKey: geminiKey.trim(),
+        geminiModel,
+        groqApiKey: groqKey.trim(),
+        cmsUrl: cmsUrl.trim() || "http://localhost:3000",
+        cmsToken: cmsToken.trim(),
+      });
+      onNotify("Настройки сохранены в chrome.storage.local.", "success");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Ошибка сохранения настроек.",
+        "warning",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestKey = async (provider: ProviderId) => {
+    const key = provider === "gemini" ? geminiKey.trim() : groqKey.trim();
+    if (!key) {
+      onNotify(
+        `Сначала введите API-ключ ${provider === "gemini" ? "Gemini" : "Groq"}.`,
+        "warning",
+      );
+      return;
+    }
+
+    if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
+      onNotify("Проверка ключей выполняется через Background Service Worker в Chrome.", "info");
+      return;
+    }
+
+    if (provider === "gemini") {
+      setTestingGemini(true);
+      setGeminiTest(null);
+    } else {
+      setTestingGroq(true);
+      setGroqTest(null);
+    }
+
+    try {
+      const result = (await chrome.runtime.sendMessage({
+        type: "TEST_PROVIDER_KEY",
+        provider,
+        apiKey: key,
+        geminiModel,
+      })) as ProviderKeyTestResult;
+
+      if (provider === "gemini") {
+        setGeminiTest(result);
+      } else {
+        setGroqTest(result);
+      }
+
+      if (result.ok) {
+        onNotify(
+          `Ключ ${provider === "gemini" ? "Gemini" : "Groq"} работает (${result.latencyMs} мс).`,
+          "success",
+        );
+      } else {
+        onNotify(result.error ?? "Ошибка проверки ключа.", "warning");
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Ошибка связи с Service Worker.";
+      const failed: ProviderKeyTestResult = {
+        ok: false,
+        provider,
+        model: provider === "gemini" ? geminiModel : "openai/gpt-oss-120b",
+        latencyMs: 0,
+        error: message,
+      };
+      if (provider === "gemini") setGeminiTest(failed);
+      else setGroqTest(failed);
+      onNotify(message, "warning");
+    } finally {
+      if (provider === "gemini") setTestingGemini(false);
+      else setTestingGroq(false);
+    }
+  };
+
+  const handleToggleGlobalMenu = async (checked: boolean) => {
+    await onSaveSettings({ selectionMenuEnabled: checked });
+    onNotify(
+      checked
+        ? "Мини-меню выделения включено глобально."
+        : "Мини-меню выделения отключено на всех сайтах.",
+      "info",
+    );
+  };
+
+  const handleToggleCurrentDomain = async (checked: boolean) => {
+    const updated = await setDomainMenuEnabled(currentDomain, checked);
+    await onSaveSettings({ disabledDomains: updated.disabledDomains });
+    onNotify(
+      checked
+        ? `Мини-меню включено для ${currentDomain}.`
+        : `Мини-меню отключено для ${currentDomain}.`,
+      "info",
+    );
+  };
+
+  const handleRemoveDisabledDomain = async (domain: string) => {
+    const next = settings.disabledDomains.filter((d) => d !== domain);
+    await onSaveSettings({ disabledDomains: next });
+    onNotify(`Домен ${domain} удалён из исключений.`, "info");
+  };
+
+  const renderTestStatus = (result: ProviderKeyTestResult | null) => {
+    if (!result) return null;
+    if (result.ok) {
+      return (
+        <div className="flex items-center gap-1.5 text-[11px] text-[var(--success)]">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="tabular-nums">
+            Подключено ({result.model} · {result.latencyMs} мс)
+          </span>
+        </div>
+      );
+    }
+    return (
+      <div className="flex items-start gap-1.5 text-[11px] text-[var(--danger)]">
+        <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+        <span>{result.error}</span>
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-3 pb-4">
@@ -49,8 +223,11 @@ export function SettingsTab({
         <div className="p-3 flex flex-col gap-3">
           <Select
             label="Режим работы"
-            value={providerMode}
-            onChange={(e) => onProviderModeChange(e.target.value as ProviderMode)}
+            value={settings.providerMode}
+            onChange={(e) => {
+              const mode = e.target.value as ProviderMode;
+              onSaveSettings({ providerMode: mode }).catch(() => undefined);
+            }}
             options={[
               { value: "auto", label: "Авто (Gemini + Groq fallback)" },
               { value: "gemini", label: "Только Gemini" },
@@ -63,13 +240,19 @@ export function SettingsTab({
               <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                 Google Gemini
               </span>
-              <Badge variant="neutral">Vision + Текст</Badge>
+              <Badge variant={settings.geminiApiKey ? "success" : "neutral"}>
+                {settings.geminiApiKey ? "Ключ задан" : "Vision + Текст"}
+              </Badge>
             </div>
             <Input
               type={showGeminiKey ? "text" : "password"}
               value={geminiKey}
-              onChange={(e) => setGeminiKey(e.target.value)}
+              onChange={(e) => {
+                setGeminiKey(e.target.value);
+                setGeminiTest(null);
+              }}
               placeholder="AIza..."
+              autoComplete="off"
               rightSlot={
                 <button
                   type="button"
@@ -90,7 +273,11 @@ export function SettingsTab({
                 <Select
                   label="Модель Gemini"
                   value={geminiModel}
-                  onChange={(e) => setGeminiModel(e.target.value)}
+                  onChange={(e) => {
+                    const nextModel = e.target.value as GeminiModel;
+                    setGeminiModel(nextModel);
+                    setGeminiTest(null);
+                  }}
                   options={[
                     { value: "gemini-2.5-flash", label: "gemini-2.5-flash" },
                     { value: "gemini-3.1-flash-lite", label: "gemini-3.1-flash-lite" },
@@ -99,14 +286,14 @@ export function SettingsTab({
               </div>
               <Button
                 variant="secondary"
+                loading={testingGemini}
                 icon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                onClick={() =>
-                  onNotify("Проверка ключа Gemini подключится на Шаге 2.", "info")
-                }
+                onClick={() => handleTestKey("gemini")}
               >
                 Проверить
               </Button>
             </div>
+            {renderTestStatus(geminiTest)}
           </div>
 
           <div className="border-t border-[var(--border-default)] pt-3 flex flex-col gap-2">
@@ -114,15 +301,21 @@ export function SettingsTab({
               <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                 Groq Cloud
               </span>
-              <Badge variant="neutral">openai/gpt-oss-120b</Badge>
+              <Badge variant={settings.groqApiKey ? "success" : "neutral"}>
+                {settings.groqApiKey ? "Ключ задан" : "openai/gpt-oss-120b"}
+              </Badge>
             </div>
             <div className="flex items-center gap-2">
               <div className="flex-1">
                 <Input
                   type={showGroqKey ? "text" : "password"}
                   value={groqKey}
-                  onChange={(e) => setGroqKey(e.target.value)}
+                  onChange={(e) => {
+                    setGroqKey(e.target.value);
+                    setGroqTest(null);
+                  }}
                   placeholder="gsk_..."
+                  autoComplete="off"
                   rightSlot={
                     <button
                       type="button"
@@ -141,14 +334,14 @@ export function SettingsTab({
               </div>
               <Button
                 variant="secondary"
+                loading={testingGroq}
                 icon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                onClick={() =>
-                  onNotify("Проверка ключа Groq подключится на Шаге 2.", "info")
-                }
+                onClick={() => handleTestKey("groq")}
               >
                 Проверить
               </Button>
             </div>
+            {renderTestStatus(groqTest)}
           </div>
         </div>
       </Card>
@@ -160,22 +353,56 @@ export function SettingsTab({
         />
         <div className="p-3 flex flex-col gap-3">
           <Switch
-            checked={menuGlobal}
-            onChange={setMenuGlobal}
+            checked={settings.selectionMenuEnabled}
+            onChange={(checked) => {
+              handleToggleGlobalMenu(checked).catch(() => undefined);
+            }}
             label="Включить на всех сайтах"
             description="Показывать панель при выделении текста"
           />
           <Switch
-            checked={menuDomain && !restricted}
-            disabled={restricted || !menuGlobal}
-            onChange={setMenuDomain}
+            checked={domainEnabled && !restricted}
+            disabled={restricted || !settings.selectionMenuEnabled}
+            onChange={(checked) => {
+              handleToggleCurrentDomain(checked).catch(() => undefined);
+            }}
             label={`Для домена ${currentDomain}`}
             description="Отдельное исключение для текущей вкладки"
           />
+          {settings.disabledDomains.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                Отключено на доменах:
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {settings.disabledDomains.map((domain) => (
+                  <span
+                    key={domain}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                  >
+                    <span className="font-mono">{domain}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleRemoveDisabledDomain(domain).catch(() => undefined);
+                      }}
+                      className="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                      aria-label={`Удалить ${domain} из исключений`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <Select
             label="Язык перевода по умолчанию"
-            value={translateLang}
-            onChange={(e) => setTranslateLang(e.target.value)}
+            value={settings.defaultTranslateLang}
+            onChange={(e) => {
+              const lang = e.target.value as TranslateLang;
+              onSaveSettings({ defaultTranslateLang: lang }).catch(() => undefined);
+            }}
             options={[
               { value: "RU", label: "Русский (RU)" },
               { value: "UZ", label: "O'zbekcha (UZ)" },
@@ -194,9 +421,12 @@ export function SettingsTab({
           <Input
             label="URL моей CMS"
             value={cmsUrl}
-            onChange={(e) => onCmsUrlChange(e.target.value)}
+            onChange={(e) => setCmsUrl(e.target.value)}
             placeholder="http://localhost:3000"
-            hint="Поддерживаются локальный URL и домен Vercel"
+            error={
+              cmsUrlInvalid ? "URL должен начинаться с http:// или https://" : undefined
+            }
+            hint="Поддерживаются локальный URL (sitecraft-cms) и домен Vercel"
           />
           <Input
             label="Bearer-токен (необязательно)"
@@ -204,9 +434,21 @@ export function SettingsTab({
             value={cmsToken}
             onChange={(e) => setCmsToken(e.target.value)}
             placeholder="Оставьте пустым, если CMS без токена"
+            autoComplete="off"
           />
         </div>
       </Card>
+
+      <Button
+        variant="primary"
+        className="w-full"
+        loading={saving}
+        disabled={cmsUrlInvalid}
+        icon={<Save className="h-4 w-4" />}
+        onClick={handleSave}
+      >
+        Сохранить настройки
+      </Button>
 
       <div className="flex items-start gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)]/70 px-3 py-2 text-[11px] text-[var(--text-muted)]">
         <ShieldCheck className="h-4 w-4 text-[var(--accent)] shrink-0 mt-0.5" />

@@ -25,15 +25,23 @@
           -apple-system,
           sans-serif;
       }
+      #preview-stage {
+        margin: 0 auto;
+        width: 100%;
+        transform-origin: top left;
+      }
       #preview-root {
         width: 100%;
       }
     </style>
   </head>
   <body>
-    <div id="preview-root"></div>
+    <div id="preview-stage">
+      <div id="preview-root"></div>
+    </div>
     <script>
       (function () {
+        var stage = document.getElementById("preview-stage");
         var root = document.getElementById("preview-root");
         var lastHeight = 0;
 
@@ -43,16 +51,22 @@
           }
         }
 
+        function applyViewport(targetWidth, scale) {
+          if (typeof targetWidth === "number" && targetWidth > 0) {
+            stage.style.width = targetWidth + "px";
+          } else {
+            stage.style.width = "100%";
+          }
+          if (typeof scale === "number" && scale > 0 && scale < 1) {
+            stage.style.zoom = String(scale);
+          } else {
+            stage.style.zoom = "1";
+          }
+        }
+
         function measureAndReport() {
-          var rect = root.getBoundingClientRect();
-          var h = Math.ceil(
-            Math.max(
-              rect.height,
-              root.scrollHeight,
-              document.body.scrollHeight,
-              120
-            )
-          );
+          var rect = stage.getBoundingClientRect();
+          var h = Math.ceil(Math.max(rect.height, 80));
           if (Math.abs(h - lastHeight) > 1) {
             lastHeight = h;
             postToParent({ type: "SANDBOX_HEIGHT", height: h });
@@ -81,8 +95,9 @@
           true
         );
 
-        function renderHtml(rawHtml) {
+        function renderHtml(rawHtml, targetWidth, scale) {
           lastHeight = 0;
+          applyViewport(targetWidth, scale);
           root.innerHTML = rawHtml || "";
 
           // Re-create only safe inline <script> tags (ignore external src scripts)
@@ -120,13 +135,17 @@
           if (!data || typeof data !== "object") return;
           if (data.type === "SANDBOX_RENDER") {
             try {
-              renderHtml(String(data.html || ""));
+              renderHtml(String(data.html || ""), data.targetWidth, data.scale);
             } catch (err) {
               postToParent({
                 type: "SANDBOX_ERROR",
                 message: err && err.message ? err.message : String(err),
               });
             }
+          } else if (data.type === "SANDBOX_SCALE") {
+            applyViewport(data.targetWidth, data.scale);
+            lastHeight = 0;
+            requestAnimationFrame(measureAndReport);
           } else if (data.type === "SANDBOX_MEASURE") {
             lastHeight = 0;
             measureAndReport();

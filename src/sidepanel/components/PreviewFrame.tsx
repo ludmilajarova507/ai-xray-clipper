@@ -19,15 +19,21 @@ export function PreviewFrame({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [sandboxReady, setSandboxReady] = useState(false);
   const [containerWidth, setContainerWidth] = useState(360);
-  const [rawHeight, setRawHeight] = useState(360);
+  const [iframeHeight, setIframeHeight] = useState(220);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
+
+  const targetWidth = viewport === "desktop" ? 1280 : 390;
+  const scale = Math.min(1, containerWidth / targetWidth);
 
   const sendRender = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     setSandboxError(null);
-    win.postMessage({ type: "SANDBOX_RENDER", html, viewport }, "*");
-  }, [html, viewport]);
+    win.postMessage(
+      { type: "SANDBOX_RENDER", html, viewport, targetWidth, scale },
+      "*",
+    );
+  }, [html, viewport, targetWidth, scale]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -51,7 +57,7 @@ export function PreviewFrame({
       if (data.type === "SANDBOX_READY") {
         setSandboxReady(true);
       } else if (data.type === "SANDBOX_HEIGHT" && typeof data.height === "number") {
-        setRawHeight(Math.max(120, Math.min(2600, Math.ceil(data.height))));
+        setIframeHeight(Math.max(80, Math.min(1800, Math.ceil(data.height))));
       } else if (data.type === "SANDBOX_ERROR" && data.message) {
         setSandboxError(data.message);
       }
@@ -65,10 +71,6 @@ export function PreviewFrame({
       sendRender();
     }
   }, [sandboxReady, sendRender]);
-
-  const targetWidth = viewport === "desktop" ? 1280 : 390;
-  const scale = Math.min(1, containerWidth / targetWidth);
-  const scaledHeight = Math.ceil(rawHeight * scale);
 
   return (
     <div className="flex flex-col gap-2">
@@ -102,32 +104,22 @@ export function PreviewFrame({
           </button>
         </div>
         <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-          {Math.round(scale * 100)}% · {rawHeight}px
+          {Math.round(scale * 100)}% · {iframeHeight}px
         </span>
       </div>
 
       <div
         ref={containerRef}
-        className="w-full overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] flex justify-center"
-        style={{ height: `${scaledHeight + 2}px` }}
+        className="w-full overflow-hidden rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)]"
+        style={{ height: `${iframeHeight + 2}px` }}
       >
-        <div
-          style={{
-            width: `${targetWidth}px`,
-            height: `${rawHeight}px`,
-            transform: `scale(${scale})`,
-            transformOrigin: "top center",
-            flexShrink: 0,
-          }}
-        >
-          <iframe
-            ref={iframeRef}
-            title="Песочница превью блока"
-            src="preview-sandbox.html"
-            sandbox="allow-scripts"
-            className="w-full h-full border-0 block bg-transparent"
-          />
-        </div>
+        <iframe
+          ref={iframeRef}
+          title="Песочница превью блока"
+          src="preview-sandbox.html"
+          sandbox="allow-scripts"
+          className="w-full h-full border-0 block bg-transparent"
+        />
       </div>
 
       {sandboxError ? (

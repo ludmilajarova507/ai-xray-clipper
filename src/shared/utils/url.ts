@@ -41,7 +41,7 @@ export function isRestrictedUrl(url?: string): boolean {
 }
 
 export function extractDomain(url?: string): string {
-  if (!url || !url.trim()) return "новая вкладка";
+  if (!url || !url.trim()) return "неизвестно";
   try {
     const parsed = new URL(url);
     if (parsed.protocol === "chrome:" || parsed.protocol === "edge:") {
@@ -50,5 +50,49 @@ export function extractDomain(url?: string): string {
     return parsed.hostname.replace(/^www\./i, "") || parsed.protocol;
   } catch {
     return "неизвестно";
+  }
+}
+
+export function normalizeDomain(domain: string): string {
+  return domain.trim().toLowerCase().replace(/^www\./, "");
+}
+
+export function normalizeUrlForCache(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    const pathname =
+      parsed.pathname.length > 1
+        ? parsed.pathname.replace(/\/+$/, "")
+        : parsed.pathname;
+    return `${parsed.origin}${pathname}${parsed.search}`;
+  } catch {
+    return url.split("#")[0].trim();
+  }
+}
+
+export function normalizeCmsUrl(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return "http://localhost:3000";
+  const withoutTrailing = trimmed.replace(/\/+$/, "");
+  try {
+    const parsed = new URL(withoutTrailing);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "http://localhost:3000";
+    }
+    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+  } catch {
+    return withoutTrailing;
+  }
+}
+
+export function isValidHttpUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
   }
 }

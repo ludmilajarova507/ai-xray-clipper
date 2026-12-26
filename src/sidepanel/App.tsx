@@ -8,26 +8,28 @@ import {
   ShieldAlert,
   Sun,
 } from "lucide-react";
+import {
+  consumePendingSidePanelAction,
+  getSettings,
+  saveSettings,
+} from "../shared/storage";
+import {
+  DEFAULT_SETTINGS,
+  type ExtensionSettings,
+  type PendingSidePanelAction,
+} from "../shared/types/storage";
 import { cn } from "../shared/utils/cn";
 import { extractDomain, isRestrictedUrl } from "../shared/utils/url";
 import { ClipperTab } from "./components/ClipperTab";
 import { CompareTab } from "./components/CompareTab";
-import { SettingsTab, type ProviderMode } from "./components/SettingsTab";
+import { SettingsTab } from "./components/SettingsTab";
 import { XRayChatTab } from "./components/XRayChatTab";
 import { Badge } from "./components/ui/Badge";
 import { Toast, type ToastMessage } from "./components/ui/Toast";
 
 type TabId = "xray" | "compare" | "clipper" | "settings";
 
-const THEME_KEY = "aixray-theme";
-
-function loadInitialTheme(): "light" | "dark" {
-  try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "dark" || saved === "light") return saved;
-  } catch {
-    // ignore storage errors
-  }
+function getSystemTheme(): "light" | "dark" {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
@@ -35,32 +37,89 @@ function loadInitialTheme(): "light" | "dark" {
 
 export function App() {
   const [tab, setTab] = useState<TabId>("xray");
-  const [theme, setTheme] = useState<"light" | "dark">(loadInitialTheme);
-  const [providerMode, setProviderMode] = useState<ProviderMode>("auto");
-  const [cmsUrl, setCmsUrl] = useState("http://localhost:3000");
+  const [settings, setSettings] = useState<ExtensionSettings>({
+    ...DEFAULT_SETTINGS,
+    theme: getSystemTheme(),
+  });
   const [activeUrl, setActiveUrl] = useState("https://example.com/tariffs/business-pro");
+  const [incomingAction, setIncomingAction] =
+    useState<PendingSidePanelAction | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle("dark", theme === "dark");
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // ignore storage errors
+    let mounted = true;
+    getSettings()
+      .then((loaded) => {
+        if (mounted) setSettings(loaded);
+      })
+      .catch(() => undefined);
+
+    consumePendingSidePanelAction()
+      .then((pending) => {
+        if (mounted && pending) {
+          setTab("xray");
+          setIncomingAction(pending);
+        }
+      })
+      .catch(() => undefined);
+
+    const handleStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== "local") return;
+      if (changes.settings) {
+        getSettings()
+          .then((loaded) => {
+            if (mounted) setSettings(loaded);
+          })
+          .catch(() => undefined);
+      }
+      if (changes.pendingSidePanelAction?.newValue) {
+        consumePendingSidePanelAction()
+          .then((pending) => {
+            if (mounted && pending) {
+              setTab("xray");
+              setIncomingAction(pending);
+            }
+          })
+          .catch(() => undefined);
+      }
+    };
+
+    if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+      chrome.storage.onChanged.addListener(handleStorageChange);
     }
-    if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      chrome.storage.local.set({ theme }).catch(() => undefined);
-    }
-  }, [theme]);
+
+    return () => {
+      mounted = false;
+      if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+        chrome.storage.onChanged.removeListener(handleStorageChange);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", settings.theme === "dark");
+  }, [settings.theme]);
 
   useEffect(() => {
     if (typeof chrome === "undefined" || !chrome.tabs?.query) return;
 
     const refreshActiveTab = () => {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const extOrigin = chrome.runtime?.getURL?.("") ?? "";
         const url = tabs[0]?.url;
+        if (extOrigin && typeof url === "string" && url.startsWith(extOrigin)) {
+          chrome.tabs.query({ active: true, windowType: "normal" }, (normalTabs) => {
+            const normalUrl = normalTabs[0]?.url;
+            if (typeof normalUrl === "string") {
+              setActiveUrl(normalUrl);
+            }
+          });
+          return;
+        }
         if (typeof url === "string") {
           setActiveUrl(url);
         }
@@ -85,10 +144,24 @@ export function App() {
       setToast({ id: Date.now(), text, tone });
       toastTimerRef.current = window.setTimeout(() => {
         setToast(null);
-      }, 3000);
+      }, 3200);
     },
     [],
   );
+
+  const handleUpdateSettings = useCallback(
+    async (patch: Partial<ExtensionSettings>) => {
+      const next = await saveSettings(patch);
+      setSettings(next);
+      return next;
+    },
+    [],
+  );
+
+  const toggleTheme = () => {
+    const nextTheme = settings.theme === "dark" ? "light" : "dark";
+    handleUpdateSettings({ theme: nextTheme }).catch(() => undefined);
+  };
 
   const restricted = isRestrictedUrl(activeUrl);
   const currentDomain = extractDomain(activeUrl);
@@ -100,10 +173,13 @@ export function App() {
     { id: "settings", label: "Настройки", icon: Settings },
   ];
 
+  const hasAnyKey = Boolean(settings.geminiApiKey || settings.groqApiKey);
   const providerBadgeLabel =
-    providerMode === "auto"
-      ? "Авто"
-      : providerMode === "gemini"
+    settings.providerMode === "auto"
+      ? hasAnyKey
+        ? "Авто"
+        : "Нет ключа"
+      : settings.providerMode === "gemini"
         ? "Gemini"
         : "Groq";
 
@@ -128,15 +204,17 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <Badge variant="accent">{providerBadgeLabel}</Badge>
+          <Badge variant={hasAnyKey ? "accent" : "medium"}>
+            {providerBadgeLabel}
+          </Badge>
           <button
             type="button"
-            onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+            onClick={toggleTheme}
             className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
             aria-label="Переключить тему"
-            title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+            title={settings.theme === "dark" ? "Светлая тема" : "Тёмная тема"}
           >
-            {theme === "dark" ? (
+            {settings.theme === "dark" ? (
               <Sun className="h-3.5 w-3.5" />
             ) : (
               <Moon className="h-3.5 w-3.5" />
@@ -186,19 +264,27 @@ export function App() {
       {/* Main scrollable content */}
       <main className="flex-1 overflow-y-auto px-3 pt-3">
         {tab === "xray" ? (
-          <XRayChatTab restricted={restricted} onNotify={notify} />
+          <XRayChatTab
+            activeUrl={activeUrl}
+            restricted={restricted}
+            incomingAction={incomingAction}
+            onConsumeIncomingAction={() => setIncomingAction(null)}
+            onNotify={notify}
+          />
         ) : tab === "compare" ? (
           <CompareTab onNotify={notify} />
         ) : tab === "clipper" ? (
-          <ClipperTab restricted={restricted} cmsUrl={cmsUrl} onNotify={notify} />
+          <ClipperTab
+            restricted={restricted}
+            cmsUrl={settings.cmsUrl}
+            onNotify={notify}
+          />
         ) : (
           <SettingsTab
+            settings={settings}
             currentDomain={currentDomain}
             restricted={restricted}
-            providerMode={providerMode}
-            onProviderModeChange={setProviderMode}
-            cmsUrl={cmsUrl}
-            onCmsUrlChange={setCmsUrl}
+            onSaveSettings={handleUpdateSettings}
             onNotify={notify}
           />
         )}
