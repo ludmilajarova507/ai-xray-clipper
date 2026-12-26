@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI X-Ray Preview Sandbox</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        min-height: 100px;
+        overflow-x: hidden;
+        background: transparent;
+        font-family:
+          Inter,
+          "Segoe UI",
+          system-ui,
+          -apple-system,
+          sans-serif;
+      }
+      #preview-root {
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="preview-root"></div>
+    <script>
+      (function () {
+        var root = document.getElementById("preview-root");
+        var lastHeight = 0;
+
+        function postToParent(payload) {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(payload, "*");
+          }
+        }
+
+        function measureAndReport() {
+          var rect = root.getBoundingClientRect();
+          var h = Math.ceil(
+            Math.max(
+              rect.height,
+              root.scrollHeight,
+              document.body.scrollHeight,
+              120
+            )
+          );
+          if (Math.abs(h - lastHeight) > 1) {
+            lastHeight = h;
+            postToParent({ type: "SANDBOX_HEIGHT", height: h });
+          }
+        }
+
+        // Block external navigation and form submissions inside sandbox
+        document.addEventListener(
+          "click",
+          function (event) {
+            var target = event.target;
+            if (!target || !target.closest) return;
+            var link = target.closest("a");
+            if (link) {
+              event.preventDefault();
+            }
+          },
+          true
+        );
+
+        document.addEventListener(
+          "submit",
+          function (event) {
+            event.preventDefault();
+          },
+          true
+        );
+
+        function renderHtml(rawHtml) {
+          lastHeight = 0;
+          root.innerHTML = rawHtml || "";
+
+          // Re-create only safe inline <script> tags (ignore external src scripts)
+          var scripts = Array.prototype.slice.call(
+            root.querySelectorAll("script")
+          );
+          scripts.forEach(function (oldScript) {
+            if (oldScript.getAttribute("src")) {
+              oldScript.remove();
+              return;
+            }
+            var type = (oldScript.getAttribute("type") || "").toLowerCase();
+            if (type && type !== "text/javascript" && type !== "application/javascript") {
+              return;
+            }
+            var newScript = document.createElement("script");
+            newScript.textContent = oldScript.textContent || "";
+            try {
+              oldScript.parentNode.replaceChild(newScript, oldScript);
+            } catch (err) {
+              postToParent({
+                type: "SANDBOX_ERROR",
+                message: err && err.message ? err.message : String(err),
+              });
+            }
+          });
+
+          requestAnimationFrame(measureAndReport);
+          setTimeout(measureAndReport, 180);
+          setTimeout(measureAndReport, 520);
+        }
+
+        window.addEventListener("message", function (event) {
+          var data = event.data;
+          if (!data || typeof data !== "object") return;
+          if (data.type === "SANDBOX_RENDER") {
+            try {
+              renderHtml(String(data.html || ""));
+            } catch (err) {
+              postToParent({
+                type: "SANDBOX_ERROR",
+                message: err && err.message ? err.message : String(err),
+              });
+            }
+          } else if (data.type === "SANDBOX_MEASURE") {
+            lastHeight = 0;
+            measureAndReport();
+          }
+        });
+
+        if (typeof ResizeObserver === "function") {
+          var ro = new ResizeObserver(function () {
+            measureAndReport();
+          });
+          ro.observe(root);
+        }
+
+        if (typeof MutationObserver === "function") {
+          var mo = new MutationObserver(function () {
+            requestAnimationFrame(measureAndReport);
+          });
+          mo.observe(root, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+          });
+        }
+
+        window.addEventListener("resize", measureAndReport);
+        postToParent({ type: "SANDBOX_READY" });
+        measureAndReport();
+      })();
+    </script>
+  </body>
+</html>
