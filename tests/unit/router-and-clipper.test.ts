@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sanitizeGeneratedBlockHtml } from "../../src/background/clipper-runner";
 import { selectCompatiblePreviewImage } from "../../src/background/cms-client";
+import { testGroqKey } from "../../src/background/llm/groq";
 import { runTextCompletion, runVisionTask } from "../../src/background/llm/router";
 import { VisionRequiredError } from "../../src/shared/types/ai";
 import { DEFAULT_SETTINGS } from "../../src/shared/types/storage";
@@ -88,6 +89,31 @@ describe("LLM router", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(String(fetchSpy.mock.calls[0][0])).toContain("generativelanguage.googleapis.com");
+  });
+
+  it("tests Groq key with reasoning_effort=low and max_completion_tokens=256", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: { content: "", reasoning: "User asked to reply OK." },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const result = await testGroqKey("gsk_test_123");
+    expect(result.ok).toBe(true);
+    expect(result.provider).toBe("groq");
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(sentBody.max_completion_tokens).toBe(256);
+    expect(sentBody.reasoning_effort).toBe("low");
   });
 });
 

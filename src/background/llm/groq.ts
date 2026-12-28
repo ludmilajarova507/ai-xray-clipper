@@ -13,8 +13,9 @@ interface GroqMessage {
 
 interface GroqResponse {
   choices?: Array<{
-    message?: { content?: string };
-    delta?: { content?: string };
+    message?: { content?: string | null; reasoning?: string | null };
+    delta?: { content?: string | null; reasoning?: string | null };
+    finish_reason?: string | null;
   }>;
   error?: { message?: string };
 }
@@ -66,7 +67,8 @@ export async function callGroqText(
     model: GROQ_MODEL,
     messages: buildGroqMessages(req),
     temperature: req.temperature ?? 0.3,
-    max_tokens: req.maxOutputTokens ?? 2048,
+    max_completion_tokens: Math.max(req.maxOutputTokens ?? 2048, 256),
+    reasoning_effort: "low",
     ...(req.jsonMode ? { response_format: { type: "json_object" } } : {}),
   };
 
@@ -85,8 +87,14 @@ export async function callGroqText(
   }
 
   const data = (await res.json()) as GroqResponse;
-  const text = data.choices?.[0]?.message?.content?.trim() ?? "";
+  const choice = data.choices?.[0];
+  const text = choice?.message?.content?.trim() ?? "";
   if (!text) {
+    if (choice?.finish_reason === "length") {
+      throw new Error(
+        "Превышен лимит токенов рассуждений Groq — повторите запрос.",
+      );
+    }
     throw new Error("Groq вернул пустой ответ.");
   }
   return text;
@@ -102,7 +110,8 @@ export async function streamGroqChat(
     model: GROQ_MODEL,
     messages: buildGroqMessages(req),
     temperature: req.temperature ?? 0.3,
-    max_tokens: req.maxOutputTokens ?? 2048,
+    max_completion_tokens: Math.max(req.maxOutputTokens ?? 2048, 512),
+    reasoning_effort: "low",
     stream: true,
   };
 
@@ -176,11 +185,46 @@ export async function testGroqKey(apiKey: string): Promise<ProviderKeyTestResult
 
   const start = performance.now();
   try {
-    await callGroqText(trimmed, {
-      messages: [{ role: "user", content: "Ответь одним словом: OK" }],
-      temperature: 0,
-      maxOutputTokens: 16,
+    const res = await fetch(GROQ_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${trimmed}`,
+      },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        messages: [{ role: "user", content: "Reply with OK" }],
+        temperature: 0,
+        max_completion_tokens: 256,
+        reasoning_effort: "low",
+      }),
     });
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        provider: "groq",
+        model: GROQ_MODEL,
+        latencyMs: Math.round(performance.now() - start),
+        error: await parseGroqError(res),
+      };
+    }
+
+    const data = (await res.json()) as GroqResponse;
+    const message = data.choices?.[0]?.message;
+    const hasContent = Boolean(message?.content?.trim());
+    const hasReasoning = Boolean(message?.reasoning?.trim());
+
+    if (!hasContent && !hasReasoning) {
+      return {
+        ok: false,
+        provider: "groq",
+        model: GROQ_MODEL,
+        latencyMs: Math.round(performance.now() - start),
+        error: "Groq вернул пустой ответ.",
+      };
+    }
+
     return {
       ok: true,
       provider: "groq",
